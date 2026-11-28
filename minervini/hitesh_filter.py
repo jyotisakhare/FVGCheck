@@ -5,10 +5,11 @@ import yfinance as yf
 from pathlib import Path
 import numpy as np
 
+# TODO test entry and exit with CMO
 # nifty500.csv
 # nasdaq.csv
 # snp.csv
-def load_symbols(filename = "test.csv"):
+def load_symbols(filename = "nifty500.csv"):
     df = pd.read_csv(filename)
     return df["Symbol"].dropna().unique().tolist()
 
@@ -27,6 +28,7 @@ def chande_momentum_oscillator(close: pd.Series, period: int = 10) -> float:
 
 def scan_weekly_momentum(symbol):
     print(f"Scanning Weekly Momentum {symbol}")
+    cmo_period = 10
 
     try:
         # Explicit adjustment setting for consistent results.
@@ -57,6 +59,9 @@ def scan_weekly_momentum(symbol):
 
         if len(df_weekly) < 60:
             return None
+
+        # Resample to month-end close for Monthly CMO.
+        df_monthly = df_daily["Close"].resample("ME").last().dropna()
 
         # Conventional 52-week intraday high: retained for your output.
         df_weekly["52W_High"] = (
@@ -107,6 +112,17 @@ def scan_weekly_momentum(symbol):
             ]
             for weeks_ago in range(1, 6)
         )
+
+        weekly_cmo = (
+            chande_momentum_oscillator(df_weekly["Close"])
+            if len(df_weekly) >= cmo_period + 1
+            else np.nan
+        )
+        monthly_cmo = (
+            chande_momentum_oscillator(df_monthly)
+            if len(df_monthly) >= cmo_period + 1
+            else np.nan
+        )
         # print(f"{near_high} {is_liquid} {fresh_breakout} {previous_five_below}")
         # Check price/volume filters before requesting metadata.
         if not (
@@ -114,6 +130,7 @@ def scan_weekly_momentum(symbol):
             and is_liquid
             and fresh_breakout
             and previous_five_below
+            # or (monthly_cmo > 25 and weekly_cmo >25)
         ):
             return None
 
@@ -153,13 +170,15 @@ def scan_weekly_momentum(symbol):
             "Avg Weekly Vol": int(avg_vol),
             "Prior 52W Closing High": round(prior_closing_high, 2),
             "Market Cap (INR Cr)": round(market_cap_cr, 2),
-            "CMO": chande_momentum_oscillator(df_weekly["Close"])
+            "Weekly CMO": chande_momentum_oscillator(df_weekly["Close"]),
+            "Monthly CMO": monthly_cmo,
         }
 
     except Exception as e:
         print(f"Error scanning {symbol}: {e}")
 
     return None
+
 # Run scanner across universe
 print("Running Weekly Momentum Scan...")
 
