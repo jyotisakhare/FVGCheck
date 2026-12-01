@@ -135,7 +135,10 @@ try:
             highest_since_entry = (
                 df.iloc[entry_idx:i + 1]["High"].max()
             )
-        except:
+        except Exception as e:
+            exc_type, exc_obj, exc_tb = sys.exc_info()
+            file_name = exc_tb.tb_frame.f_code.co_filename
+            print(f"Exception [{exc_type.__name__}] in {file_name} at line {exc_tb.tb_lineno}: {e}")
             days = 0
             highest_since_entry = row["High"]
 
