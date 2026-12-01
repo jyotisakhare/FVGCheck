@@ -7,7 +7,7 @@ import streamlit as st
 def load_market_symbols(base_path=""):
     market_files = {
         "INDIA": "nifty500.csv",
-        "US": "nasdaq.csv"
+        "US": "snp.csv"
     }
 
     markets = {}
