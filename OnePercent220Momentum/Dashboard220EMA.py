@@ -209,71 +209,75 @@ def fetch_data(symbol):
     except:
         return None
 
-# ================= UI =================
-st.title("🚀 Advanced Momentum Dashboard India")
+if st.button("Load INDIA Stocks"):
 
-symbols = load_symbols("nifty500.csv")
+    # ================= UI =================
+    st.title("🚀 Advanced Momentum Dashboard India")
 
-results = []
-progress = st.progress(0)
+    symbols = load_symbols("nifty500.csv")
 
-# ================= SCAN =================
-for i, symbol in enumerate(symbols):
+    results = []
+    progress = st.progress(0)
 
-    df = fetch_data(symbol)
+    # ================= SCAN =================
+    for i, symbol in enumerate(symbols):
 
-    if df is None:
-        continue
+        df = fetch_data(symbol)
 
-    output = evaluate_conditions(df)
+        if df is None:
+            continue
 
-    if output is None:
-        continue
+        output = evaluate_conditions(df)
 
-    conditions, score = output
+        if output is None:
+            continue
 
-    results.append({
-        "Symbol": symbol,
-        "Score": score,
-        **conditions
-    })
+        conditions, score = output
 
-    progress.progress((i + 1) / len(symbols))
+        results.append({
+            "Symbol": symbol,
+            "Score": score,
+            **conditions
+        })
 
-# ================= UI =================
-st.title("🚀 Advanced Momentum Dashboard US")
+        progress.progress((i + 1) / len(symbols))
+    # ================= DISPLAY =================
+    display_results(results)
 
-symbolsUS = load_symbols("snp.csv")
+if st.button("Load US Stocks"):
+    # ================= UI =================
+    st.title("🚀 Advanced Momentum Dashboard US")
+    results = []
+    symbolsUS = load_symbols("snp.csv")
 
-resultsUS = []
-progressUS = st.progress(0)
+    resultsUS = []
+    progressUS = st.progress(0)
 
-# ================= SCAN =================
-for i, symbol in enumerate(symbolsUS):
+    # ================= SCAN =================
+    for i, symbol in enumerate(symbolsUS):
 
-    df = fetch_data(symbol)
+        df = fetch_data(symbol)
 
-    if df is None:
-        continue
+        if df is None:
+            continue
 
-    output = evaluate_conditions(df)
+        output = evaluate_conditions(df)
 
-    if output is None:
-        continue
+        if output is None:
+            continue
 
-    conditions, score = output
+        conditions, score = output
 
-    resultsUS.append({
-        "Symbol": symbol,
-        "Score": score,
-        **conditions
-    })
+        resultsUS.append({
+            "Symbol": symbol,
+            "Score": score,
+            **conditions
+        })
 
-    progressUS.progress((i + 1) / len(symbolsUS))
+        progressUS.progress((i + 1) / len(symbolsUS))
 
-# ================= DISPLAY =================
-display_results(results)
-display_results(resultsUS)
+    # ================= DISPLAY =================
+    display_results(resultsUS)
 
 
 # ================= AUTO REFRESH =================
