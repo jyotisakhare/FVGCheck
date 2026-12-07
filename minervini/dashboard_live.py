@@ -50,7 +50,10 @@ CONFIG["MARKET"] = market
 # SELECT SHEET
 # =========================================================
 if market == "INDIA":
-    SHEET_NAME = INDIA_SHEET
+    if st.query_params["user"] == "gundu":
+        SHEET_NAME = INDIA_SHEET + "_gundu"
+    else:
+        SHEET_NAME = INDIA_SHEET
 else:
     SHEET_NAME = US_SHEET
 
