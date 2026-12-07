@@ -49,6 +49,7 @@ CONFIG["MARKET"] = market
 # =========================================================
 # SELECT SHEET
 # =========================================================
+user = st.query_params.get("user", "jyoti")
 if market == "INDIA":
     if st.query_params["user"] == "gundu":
         SHEET_NAME = INDIA_SHEET + "_gundu"
