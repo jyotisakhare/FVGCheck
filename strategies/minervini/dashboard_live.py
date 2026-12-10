@@ -1,3 +1,4 @@
+import altair as alt
 import streamlit as st
 import pandas as pd
 import time
@@ -19,32 +20,36 @@ INDIA_SHEET = "positions"
 US_SHEET = "positions_us"
 
 # =========================================================
-# GOOGLE SHEETS CONNECTION
-# =========================================================
-
-gs_client = connect_google_sheets()
-
-# =========================================================
-# STREAMLIT PAGE
+# STREAMLIT PAGE (must be the first Streamlit call)
 # =========================================================
 st.set_page_config(
     page_title="Live Positions",
-    page_icon=":rocket:", # Can be an emoji, a path to an image, or a PIL Image object
+    page_icon=":rocket:",
     layout="wide",
 )
 
-st.title("🚀 Live Pro Dashboard")
+# =========================================================
+# GOOGLE SHEETS CONNECTION
+# =========================================================
+gs_client = connect_google_sheets()
 
 # =========================================================
-# MARKET
+# HEADER + MARKET
 # =========================================================
-market = st.selectbox(
-    "Market",
-    ["INDIA", "US"],
-    key="market_select1"
-)
+head_l, head_r = st.columns([3, 2], vertical_alignment="bottom")
+with head_l:
+    st.title("🚀 Live Pro Dashboard")
+with head_r:
+    market = st.segmented_control(
+        "Market",
+        ["INDIA", "US"],
+        default="INDIA",
+        key="market_select1",
+        label_visibility="collapsed",
+    ) or "INDIA"
 
 CONFIG["MARKET"] = market
+CURRENCY = "₹" if market == "INDIA" else "$"
 
 # =========================================================
 # SELECT SHEET
@@ -59,9 +64,94 @@ else:
     SHEET_NAME = US_SHEET
 
 # =========================================================
-# LIVE PORTFOLIO
+# DISPLAY HELPERS
 # =========================================================
-st.header(f"📁 Live Portfolio {market}")
+def money(value):
+    return f"{CURRENCY}{value:,.0f}"
+
+
+def signed_money(value):
+    return f"{'+' if value >= 0 else '-'}{CURRENCY}{abs(value):,.0f}"
+
+
+def pct_change(current, invested):
+    return ((current - invested) / invested) * 100 if invested else 0.0
+
+
+def kpi_row(invested, current):
+    """Invested / current value / P&L cards for one group of positions."""
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Invested", money(invested), border=True)
+    c2.metric("Current value", money(current), delta=signed_money(current - invested), border=True)
+    pnl_pct = pct_change(current, invested)
+    c3.metric("P&L", f"{pnl_pct:+.2f}%", delta=signed_money(current - invested), border=True)
+
+
+def _color_signed(value):
+    if pd.isna(value) or value == 0:
+        return ""
+    return "color: #16a34a; font-weight: 600" if value > 0 else "color: #dc2626; font-weight: 600"
+
+
+def _color_cmo(value):
+    if pd.isna(value):
+        return ""
+    if value >= 25:
+        return "color: #16a34a; font-weight: 600"
+    if value <= -25:
+        return "color: #dc2626; font-weight: 600"
+    return "color: #6b7280"
+
+
+def _row_highlight(row):
+    if row.get("Action") == "🔴 EXIT":
+        return ["background-color: rgba(220, 38, 38, 0.08)"] * len(row)
+    return [""] * len(row)
+
+
+def positions_table(frame, key):
+    """Styled, colour-coded positions table."""
+    if frame.empty:
+        st.info("No positions in this group.")
+        return
+
+    view = frame.copy()
+    view["Action"] = view["Action"].map({"EXIT": "🔴 EXIT", "HOLD": "🟢 HOLD"}).fillna(view["Action"])
+    view["Partial"] = view["Partial"].map({True: "✅", False: ""})
+    view["Chart"] = "https://www.tradingview.com/chart/?symbol=" + view["Symbol"].map(
+        lambda s: "NSE:" + s[:-3] if s.endswith(".NS") else s
+    )
+
+    first = ["Symbol", "Action", "Reason", "Price", "Day%", "PnL %", "Highest", "CMO", "Days",
+             "Invested", "Shares", "Partial"]
+    order = ([c for c in first if c in view.columns]
+             + [c for c in view.columns if c not in first and c != "Chart"] + ["Chart"])
+    view = view[order]
+
+    styled = (
+        view.style
+        .apply(_row_highlight, axis=1)
+        .map(_color_signed, subset=["Day%", "PnL %", "Highest"])
+        .map(_color_cmo, subset=["CMO"])
+        .format({"Day%": "{:+.2f}%", "PnL %": "{:+.2f}%", "Highest": "{:.2f}%",
+                 "Price": "{:,.2f}", "Invested": CURRENCY + "{:,.0f}", "Shares": "{:,.0f}", "CMO": "{:+.0f}"})
+    )
+
+    st.dataframe(
+        styled,
+        key=key,
+        hide_index=True,
+        width="stretch",
+        height=min(36 * (len(view) + 1) + 4, 720),
+        column_config={
+            "Symbol": st.column_config.TextColumn("Symbol", pinned=True),
+            "Reason": st.column_config.TextColumn("Signal"),
+            "Highest": st.column_config.TextColumn("From high", help="Distance below the highest price since entry"),
+            "CMO": st.column_config.TextColumn("Weekly CMO", help="Chande Momentum Oscillator on weekly closes (-100..100); green ≥ 25, red ≤ -25"),
+            "Partial": st.column_config.TextColumn("Partial", width="small"),
+            "Chart": st.column_config.LinkColumn("Chart", display_text="Open ↗"),
+        },
+    )
 
 
 def cal_day_change():
@@ -290,90 +380,96 @@ try:
     # =====================================================
     # DISPLAY
     # =====================================================
-    col01, col02, col03 = st.columns(3)
-    col01.metric("Final Invested", final_invested)
-    col02.metric("Final Current", final_current_val)
-    col03.metric("Profit", round(((final_current_val - final_invested) / final_invested) * 100, 2))
+    exit_frames = [f[f["Action"] == "EXIT"] for f in (df_live, df_live_trade_team) if not f.empty]
+    all_exits = pd.concat(exit_frames, ignore_index=True) if exit_frames else pd.DataFrame()
 
-    col1, col2, col3 = st.columns(3)
-    col1.metric("Total Invested", total_invested)
-    col2.metric("Current Value", current_val)
-    col3.metric("Profit", round(((current_val - total_invested) / total_invested) * 100, 2))
-
-    st.dataframe(
-        df_live,
-        width="stretch"
+    st.caption(
+        f"Sheet **{SHEET_NAME}** · {len(df_live) + len(df_live_trade_team)} positions · "
+        f"updated {pd.Timestamp.now():%d %b %Y, %H:%M}"
     )
 
-    col11, col12, col13 = st.columns(3)
-    col11.metric("Total Invested", total_invested_trade)
-    col12.metric("Current Value", current_val_trade_team)
-    try:
-        col13.metric("Profit", round(((current_val_trade_team - total_invested_trade) / total_invested_trade) * 100, 2))
-    except:
-        col13.metric("Profit", 0)
+    # ----- Exit alert first: it's what needs action -----
+    if not all_exits.empty:
+        by_reason = all_exits["Reason"].replace("", "exit").value_counts()
+        summary = " · ".join(f"{n} {reason}" for reason, n in by_reason.items())
+        st.error(f"🚨 **{len(all_exits)} exit signal{'s' if len(all_exits) != 1 else ''}**: {summary}")
+        with st.expander("Show positions to exit"):
+            st.dataframe(
+                all_exits[["Symbol", "Reason", "Price", "PnL %", "Days", "Invested"]]
+                .sort_values("PnL %")
+                .style.map(_color_signed, subset=["PnL %"])
+                .format({"PnL %": "{:+.2f}%", "Price": "{:,.2f}", "Invested": CURRENCY + "{:,.0f}"}),
+                hide_index=True,
+                width="stretch",
+                column_config={"Reason": st.column_config.TextColumn("Signal")},
+            )
+    else:
+        st.success("✅ No exit signals: all positions are on HOLD.")
 
-    st.dataframe(
-        df_live_trade_team,
-        width="stretch"
-    )
+    st.subheader("Overall")
+    kpi_row(final_invested, final_current_val)
 
-    # =====================================================
-    # EXIT SIGNALS
-    # =====================================================
-    exits = df_live[
-        df_live["Action"] == "EXIT"
-    ]
-
-    if not exits.empty:
-        st.error("🚨 Exit Signals")
-        st.dataframe(exits)
-
-    if not df_live_trade_team.empty:
-        exits_trade = df_live_trade_team[
-            df_live_trade_team["Action"] == "EXIT"
-        ]
-        st.error("🚨 Exit Signals")
-        st.dataframe(exits_trade)
+    tab_mine, tab_team = st.tabs([
+        f"📁 My positions ({len(df_live)})",
+        f"👥 Trade team ({len(df_live_trade_team)})",
+    ])
+    with tab_mine:
+        kpi_row(total_invested, current_val)
+        positions_table(df_live, "table_mine")
+    with tab_team:
+        kpi_row(total_invested_trade, current_val_trade_team)
+        positions_table(df_live_trade_team, "table_team")
 
 except Exception as e:
     exc_type, exc_obj, exc_tb = sys.exc_info()
     file_name = exc_tb.tb_frame.f_code.co_filename
     print(f"Exception [{exc_type.__name__}] in {file_name} at line {exc_tb.tb_lineno}: {e}")
-    st.warning(f"Exception [{exc_type.__name__}] in {file_name} at line {exc_tb.tb_lineno}: {e}")
+    st.error(f"Could not load the portfolio: {e}")
+    st.caption(f"{exc_type.__name__} in {file_name}, line {exc_tb.tb_lineno}")
 
 # =========================================================
 # RISK OVERVIEW
 # =========================================================
-st.header("🧠 Risk Overview")
+st.divider()
+st.subheader("🧠 Risk overview")
 
-if 'df_live' in locals() and not df_live.empty:
+if 'df_live' in locals() and not (df_live.empty and df_live_trade_team.empty):
 
-    total_positions = (
-        len(df_live)
-        + len(df_live_trade_team)
-    )
+    everything = pd.concat([df_live, df_live_trade_team], ignore_index=True)
+    total_positions = len(everything)
+    exit_count = int((everything["Action"] == "EXIT").sum())
+    winners = int((everything["PnL %"] > 0).sum())
+    best = everything.loc[everything["PnL %"].idxmax()]
+    worst = everything.loc[everything["PnL %"].idxmin()]
+    biggest = everything.loc[everything["Invested"].idxmax()]
+    invested_total = everything["Invested"].sum()
 
-    exit_count = len(
-        df_live[df_live["Action"] == "EXIT"]
-    )
+    r1, r2, r3, r4 = st.columns(4)
+    r1.metric("Total positions", total_positions, border=True)
+    r2.metric("Exit signals", exit_count, border=True)
+    r3.metric("Winners / losers", f"{winners} / {total_positions - winners}",
+              help="Positions above / at-or-below their entry price", border=True)
+    share = biggest["Invested"] / invested_total * 100 if invested_total else 0
+    r4.metric(f"Largest position ({share:.1f}% of capital)", biggest["Symbol"], border=True)
 
-    if not df_live_trade_team.empty:
-        exit_count += len(
-            df_live_trade_team[
-                df_live_trade_team["Action"] == "EXIT"
-            ]
+    r5, r6, _, _ = st.columns(4)
+    r5.metric("Best performer", best["Symbol"], f"{best['PnL %']:+.2f}%", border=True)
+    r6.metric("Worst performer", worst["Symbol"], f"{worst['PnL %']:+.2f}%", border=True)
+
+    st.markdown("**P&L % by position**")
+    chart_df = everything[["Symbol", "PnL %"]].rename(columns={"PnL %": "PnL"})
+    chart = (
+        alt.Chart(chart_df)
+        .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+        .encode(
+            x=alt.X("Symbol:N", sort="-y", title=None, axis=alt.Axis(labelAngle=-60)),
+            y=alt.Y("PnL:Q", title="P&L %"),
+            color=alt.condition(alt.datum.PnL > 0, alt.value("#16a34a"), alt.value("#dc2626")),
+            tooltip=["Symbol", alt.Tooltip("PnL:Q", title="P&L %", format="+.2f")],
         )
-
-    st.metric(
-        "Total Positions",
-        total_positions
+        .properties(height=300)
     )
-
-    st.metric(
-        "Exit Signals",
-        exit_count
-    )
+    st.altair_chart(chart, width="stretch")
 
 else:
 
@@ -382,9 +478,7 @@ else:
 # =========================================================
 # AUTO REFRESH
 # =========================================================
-st.caption(
-    f"Auto refresh every {REFRESH} seconds"
-)
+st.caption(f"Prices refresh automatically every {REFRESH // 60} minutes.")
 
 time.sleep(REFRESH)
 
