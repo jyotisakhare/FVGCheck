@@ -142,5 +142,6 @@ else:
 # =========================================================
 st.caption(f"Auto refresh every {REFRESH} seconds")
 
-time.sleep(REFRESH)
-st.rerun()
+from common.streamlit_utils import auto_refresh  # repo root is on sys.path via symbol_loader
+
+auto_refresh(REFRESH, "ravi_portfolio")

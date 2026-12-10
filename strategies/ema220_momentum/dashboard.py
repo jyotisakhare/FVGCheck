@@ -280,5 +280,6 @@ if st.button("Load US Stocks"):
 
 # ================= AUTO REFRESH =================
 st.caption("Auto-refresh every 1 hr")
-time.sleep(3600)
-st.rerun()
+from common.streamlit_utils import auto_refresh
+
+auto_refresh(3600, "ema220_dashboard")

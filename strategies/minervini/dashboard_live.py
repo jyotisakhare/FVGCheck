@@ -480,6 +480,6 @@ else:
 # =========================================================
 st.caption(f"Prices refresh automatically every {REFRESH // 60} minutes.")
 
-time.sleep(REFRESH)
+from common.streamlit_utils import auto_refresh  # repo root is on sys.path via symbol_loader
 
-st.rerun()
+auto_refresh(REFRESH, "live_portfolio")

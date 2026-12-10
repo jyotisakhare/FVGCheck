@@ -15,6 +15,7 @@ Code shared by several strategies is in `common/`.
 │   ├── universe.py             load_symbols("nifty500") -> list of tickers
 │   ├── indicators.py           shared indicators (Chande Momentum Oscillator)
 │   ├── send_email.py           Gmail "Push to mail" + HTML table for results
+│   ├── streamlit_utils.py      auto_refresh(): non-blocking page refresh for the apps
 │   └── watchlists.py           hand-picked ticker lists + date windows (FVG / breakout scanners)
 ├── universes/                  stock lists, one "Symbol" column per CSV
 │   ├── nifty500.csv  nifty200.csv  nifty_small_100.csv   (India, ".NS" suffix)
@@ -27,6 +28,7 @@ Code shared by several strategies is in `common/`.
 │   ├── weekly_cmo_momentum/    weekly 52-week-closing-high breakout scan + CMO backtest
 │   ├── fvg/                    Fair Value Gap (3-candle imbalance) scanner, multi-timeframe
 │   └── breakout_scanners/      quick CLI scanners: 50-day breakout (RSI/MACD/volume) and VCP
+├── streamlit_app.py            launcher: one Streamlit app linking to every app below
 ├── data_ind/  data_us/         downloaded price history (git-ignored, made by tools/download_history.py)
 └── requirements.txt
 ```
@@ -44,6 +46,29 @@ source .venv/bin/activate
 ```bash
 pip install -r requirements.txt
 ```
+
+## All Streamlit apps in one place
+
+```bash
+streamlit run streamlit_app.py
+```
+
+This opens a home page listing every Streamlit app in the project, each with a short description.
+The sidebar switches between them:
+
+| Page | App file |
+|---|---|
+| Momentum Screener | `strategies/minervini/dashboard.py` |
+| Live Portfolio (Google Sheets) | `strategies/minervini/dashboard_live.py` |
+| Add Trade | `strategies/minervini/create_new_position.py` |
+| Live Portfolio (CSV) | `strategies/minervini/ravi_dashboard_live.py` |
+| Weekly Breakout Scanner | `strategies/weekly_cmo_momentum/app.py` |
+| EMA-220 Momentum Score | `strategies/ema220_momentum/dashboard.py` |
+
+Each app still runs on its own with `streamlit run <file>`. To add a new app to the launcher, add a
+line to `APPS` in `streamlit_app.py`. On Streamlit Cloud, set the main file to `streamlit_app.py`
+to deploy them all as one site. The Live Portfolio page is then at `/live-portfolio`, so use
+`/live-portfolio?user=gundu` for that sheet.
 
 ## Which strategy does what
 
