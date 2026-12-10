@@ -51,7 +51,7 @@ WARMUP_DAYS = 500  # extra history so 52W highs, the 5-week lookback and monthly
 
 class WeeklyBreakoutBacktester:
     def __init__(self, tickers, years=4, initial_capital=500000, portfolio_size=20,
-                 fill="next_open", exit_ma_weeks=20, exit_monthly_cmo=-25,
+                 fill="next_open", exit_ma_weeks=25, exit_monthly_cmo=-25,
                  near_high_pct=NEAR_HIGH_PCT, min_avg_weekly_volume=MIN_AVG_WEEKLY_VOLUME,
                  lookback_weeks=LOOKBACK_WEEKS,
                  cost_pct=0.0, max_new_per_week=3,

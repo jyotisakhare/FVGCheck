@@ -21,7 +21,7 @@ This folder has three parts:
 | `features.py` | Relative strength (`RS = close / index close`) and the ranking score |
 | `portfolio.py` | Position sizing (equal split of cash across free slots) and exit rules |
 | `engine.py` | Daily loop: exits, then entries ranked by score, then equity snapshot |
-| `metrics.py` | Scorecard: CAGR and yearly returns vs Nifty 50 / S&P 500, drawdown, Sharpe/Sortino/Calmar, beta, win rate, payoff, profit factor, exposure; writes `results/` |
+| `metrics.py` | Return %, win rate, expectancy, avg win/loss, max drawdown; writes `results/` |
 | `dashboard.py` | **Screener** (Streamlit): momentum, small/mid cap, VCP, 200-EMA touch, single-stock check, "Push to mail" |
 | `dashboard_live.py` | **Live portfolio** (Streamlit) read from Google Sheets `positions` / `positions_us` (`?user=gundu` uses `positions_gundu`) |
 | `create_new_position.py` | Streamlit form that appends a trade to the Google Sheet |
@@ -30,7 +30,7 @@ This folder has three parts:
 | `common/send_email.py` | (shared) Sends "Push to mail" results by Gmail SMTP; credentials come from `[email]` in secrets |
 | `sheetutils.py` | Google Sheets connection (needs `gcp_service_account` in `.streamlit/secrets.toml`) |
 | `positions/` | Manually kept position CSVs (legacy/backup of the Google Sheets) |
-| `results/` | Backtest outputs: `trades_*.csv`, `equity_*.csv`, `yearly_*.csv`, `strategy_runs.csv`, `current_positions.csv` |
+| `results/` | Backtest outputs: `trades_*.csv`, `equity_*.csv`, `current_positions.csv` |
 
 ## Entry rules (summary)
 
@@ -84,20 +84,7 @@ python tools/download_history.py --market US
 python strategies/minervini/run.py
 ```
 
-At the end it prints a scorecard for the config it ran:
-
-- **Returns**: total, CAGR, benchmark CAGR (Nifty 50 for India, S&P 500 for US), excess CAGR, beta and correlation
-- **Risk**: max drawdown with dates and recovery, volatility, Sharpe, Sortino, Calmar, worst day
-- **Trades**: closed trades per year, win rate, avg win/loss and payoff, expectancy, profit factor,
-  days held (winners vs losers), longest losing streak, share of profit from the top 10% of trades,
-  best/worst trade, exits by reason
-- **Exposure**: average positions held and % of capital invested
-- **Yearly returns** vs the benchmark, and the open positions
-
-Files written to `results/`: `trades_ind.csv`, `equity_ind.csv`, `yearly_ind.csv` (or `_us`),
-`current_positions.csv`, and **`strategy_runs.csv`**, which gets one row per run (date, period,
-config values and the key metrics), so you can compare configs and strategies side by side.
-The benchmark comes through the shared `data_cache/` (see `common/price_cache.py`).
+This writes `results/trades_ind.csv`, `results/equity_ind.csv` (or `_us`) and `results/current_positions.csv`.
 
 **3. Dashboards:** see the next section.
 
