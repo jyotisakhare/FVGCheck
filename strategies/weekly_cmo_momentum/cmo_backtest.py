@@ -1,4 +1,3 @@
-import yfinance as yf
 import pandas as pd
 import numpy as np
 from datetime import datetime, timedelta
@@ -8,12 +7,14 @@ from pathlib import Path
 import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))  # repo root, for `common`
 from common.universe import load_symbols
 from common.indicators import cmo_series
+from common.price_cache import load_daily
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 
 
 class CMOBacktester:
-    def __init__(self, tickers, years, initial_capital=500000, portfolio_size=20):
+    def __init__(self, tickers, years, initial_capital=500000, portfolio_size=20,
+                 weekly_ma_period=10):
         """
         Initialize the backtester
 
@@ -22,20 +23,28 @@ class CMOBacktester:
             years: Number of past years to backtest
             initial_capital: Starting capital (default: 500000)
             portfolio_size: Maximum number of positions (default: 20)
+            weekly_ma_period: Weeks in the moving average used for the exit (default: 10)
+
+        Execution model: signals are computed on a day's close and filled at the
+        NEXT trading day's open. Each new position gets current equity / portfolio_size
+        (capped at available cash), so position size compounds with the account.
         """
         self.tickers = tickers
         self.years = years
         self.initial_capital = initial_capital
         self.portfolio_size = portfolio_size
-        self.capital_per_position = initial_capital / portfolio_size
+        self.weekly_ma_period = weekly_ma_period
 
         self.start_date = datetime.now() - timedelta(days=365 * years)
         self.end_date = datetime.now()
 
-        self.portfolio = {}  # {ticker: {shares, entry_price, entry_date}}
+        self.portfolio = {}  # {ticker: {shares, entry_price, entry_date, cost}}
         self.cash = initial_capital
         self.portfolio_value_history = []
-        self.trades = []
+        self.trades = []          # closed round trips + BUY rows
+        self.open_positions = []  # filled at the end: open positions marked to market
+        self.pending_buys = []    # tickers to buy at next open
+        self.pending_sells = {}   # {ticker: exit reason} to sell at next open
         self.data = {}
 
     def calculate_cmo(self, prices, period=10):
@@ -78,14 +87,17 @@ class CMOBacktester:
             print(f"    [EMA ERROR] Failed to calculate EMA: {str(e)}")
             raise
 
-    def fetch_data(self):
-        """Fetch OHLCV data for all tickers"""
+    def fetch_data(self, refresh=False, max_age_hours=12):
+        """Load OHLCV data for all tickers from the local cache (data_cache/),
+        downloading only tickers that are missing or older than max_age_hours."""
         print("[FETCH_DATA] Starting data fetch...")
+        daily, cached, downloaded = load_daily(self.tickers, self.start_date, self.end_date,
+                                               max_age_hours=max_age_hours, refresh=refresh)
+        print(f"[FETCH_DATA] {cached} tickers from cache, {downloaded} downloaded")
         for ticker in self.tickers:
             try:
-                print(f"[FETCH_DATA] Fetching {ticker}...")
-                df = yf.download(ticker, start=self.start_date, end=self.end_date,
-                                 progress=False, threads=False)
+                print(f"[FETCH_DATA] Loading {ticker}...")
+                df = daily[ticker].copy()
 
                 print(f"[FETCH_DATA] Downloaded {ticker}: {len(df)} rows")
                 print(f"[FETCH_DATA] Columns type: {type(df.columns)}")
@@ -171,12 +183,32 @@ class CMOBacktester:
                 df['monthly_cmo_10'] = monthly_cmo.reindex(df.index, method='ffill')
                 print(f"[FETCH_DATA] Monthly CMO for {ticker}: NaN count = {df['monthly_cmo_10'].isna().sum()}")
 
+                # Weekly close vs weekly moving average. Only known once the week is
+                # complete, so the flag is set on the week's last actual trading day
+                # (the fill then happens at the next day's open - no look-ahead).
+                week_key = df.index.to_period('W')
+                last_day_of_week = df.index.to_series().groupby(week_key).transform('max')
+                weekly_close = df[close_col].groupby(week_key).last()
+                weekly_ma = weekly_close.rolling(self.weekly_ma_period).mean()
+                below = (weekly_close < weekly_ma)
+                is_week_end = df.index == last_day_of_week.values
+                df['weekly_ma'] = weekly_ma.reindex(week_key).values
+                df['below_weekly_ma'] = below.reindex(week_key).values & is_week_end
+
+                open_col = next((c for c in df.columns if c.startswith('open')), None)
+                if open_col is None:
+                    print(f"[FETCH_DATA ERROR] Could not find open column in {ticker}")
+                    continue
+
                 # Store only the columns we need with standardized names
                 self.data[ticker] = pd.DataFrame({
+                    'open': df[open_col],
                     'close': df[close_col],
                     'daily_ema_50': df['daily_ema_50'],
                     'weekly_cmo_10': df['weekly_cmo_10'],
-                    'monthly_cmo_10': df['monthly_cmo_10']
+                    'monthly_cmo_10': df['monthly_cmo_10'],
+                    'weekly_ma': df['weekly_ma'],
+                    'below_weekly_ma': df['below_weekly_ma'].astype(bool),
                 })
 
                 print(f"✓ {ticker}: {len(self.data[ticker])} rows loaded successfully")
@@ -189,8 +221,8 @@ class CMOBacktester:
                 import traceback
                 traceback.print_exc()
 
-    def get_current_price(self, ticker, date):
-        """Get price at a specific date"""
+    def get_current_price(self, ticker, date, field='close'):
+        """Get the close (default) or open price at a specific date"""
         try:
             df = self.data.get(ticker)
             if df is None:
@@ -201,7 +233,9 @@ class CMOBacktester:
                 print(f"[PRICE ERROR] Date {date} not found in {ticker}")
                 return None
 
-            price = df.loc[date, 'close']
+            price = df.loc[date, field]
+            if not isinstance(price, pd.Series) and pd.isna(price):
+                return None
 
             # If it's still a Series, get the first value
             if isinstance(price, pd.Series):
@@ -275,9 +309,15 @@ class CMOBacktester:
                     f"[SIGNAL] NaN values for {ticker} on {date}: monthly_cmo={pd.isna(monthly_cmo)}, weekly_cmo={pd.isna(weekly_cmo)}, daily_ema={pd.isna(daily_ema)}, close={pd.isna(close_price)}")
                 return 'HOLD'
 
-            # Sell signal: Weekly CMO below -25
+            # Sell signal: Monthly CMO below -25 OR weekly close below the weekly MA
             if monthly_cmo < -25:
-                print(f"[SIGNAL] SELL signal for {ticker}: weekly_cmo={weekly_cmo:.2f} < -25")
+                print(f"[SIGNAL] SELL signal for {ticker}: monthly_cmo={monthly_cmo:.2f} < -25")
+                self.last_exit_reason = 'Monthly CMO < -25'
+                return 'SELL'
+            if bool(row['below_weekly_ma']):
+                print(f"[SIGNAL] SELL signal for {ticker}: weekly close {close_price:.2f} "
+                      f"< {self.weekly_ma_period}-week MA {float(row['weekly_ma']):.2f}")
+                self.last_exit_reason = f'Weekly close < {self.weekly_ma_period}W MA'
                 return 'SELL'
 
             # Buy signal: Monthly CMO above 25 AND close above 50-day EMA
@@ -327,38 +367,36 @@ class CMOBacktester:
 
             eligible_tickers = self.get_eligible_tickers(date)
 
-            # Check for sell signals
-            tickers_to_sell = []
+            # 1) Fill yesterday's orders at today's open: sells first, then buys.
+            for ticker, reason in list(self.pending_sells.items()):
+                if self.sell(ticker, date, reason):
+                    del self.pending_sells[ticker]  # no open price today -> retry tomorrow
+            buys, self.pending_buys = self.pending_buys, []
+            for ticker in buys:
+                if len(self.portfolio) >= self.portfolio_size:
+                    break
+                print(f"[BACKTEST] Executing BUY for {ticker}")
+                self.buy(ticker, date)
+
+            # 2) Signals on today's close -> orders for tomorrow's open.
             for ticker in list(self.portfolio.keys()):
-                if ticker not in eligible_tickers:
+                if ticker not in eligible_tickers or ticker in self.pending_sells:
                     continue
+                if self.get_signal(ticker, date) == 'SELL':
+                    self.pending_sells[ticker] = self.last_exit_reason
 
-                signal = self.get_signal(ticker, date)
-                if signal == 'SELL':
-                    tickers_to_sell.append(ticker)
-
-            # Execute sells
-            for ticker in tickers_to_sell:
-                print(f"[BACKTEST] Executing SELL for {ticker}")
-                self.sell(ticker, date)
-
-            # Check for buy signals
             buy_candidates = []
             for ticker in eligible_tickers:
                 if ticker in self.portfolio:
                     continue  # Already holding
-
-                signal = self.get_signal(ticker, date)
-                if signal == 'BUY':
+                if self.get_signal(ticker, date) == 'BUY':
                     buy_candidates.append(ticker)
 
-            # Execute buys (up to portfolio_size positions)
-            slots_available = self.portfolio_size - len(self.portfolio)
+            # Slots free tomorrow = max positions - positions that stay open
+            slots_available = self.portfolio_size - (len(self.portfolio) - len(self.pending_sells))
             if len(buy_candidates) > 0:
                 print(f"[BACKTEST] Available slots: {slots_available}, Buy candidates: {len(buy_candidates)}")
-            for ticker in buy_candidates[:slots_available]:
-                print(f"[BACKTEST] Executing BUY for {ticker}")
-                self.buy(ticker, date)
+            self.pending_buys = buy_candidates[:max(0, slots_available)]
 
             # Record portfolio value
             portfolio_value = self.get_portfolio_value(date)
@@ -369,27 +407,45 @@ class CMOBacktester:
                 'Positions': len(self.portfolio)
             })
 
+        self.mark_open_positions(all_dates[-1])
         print("[BACKTEST] ✓ Backtest completed")
 
-    def buy(self, ticker, date):
-        """Buy a stock"""
-        print(f"[BUY] Attempting to buy {ticker} on {date}")
-        price = self.get_current_price(ticker, date)
+    def position_value(self, ticker, date, field='close'):
+        """Value of a held position; falls back to the last known close if no price today."""
+        pos = self.portfolio[ticker]
+        price = self.get_current_price(ticker, date, field)
         if price is None:
-            print(f"[BUY ERROR] Failed to get price for {ticker}")
+            price = self.get_current_price(ticker, date)  # e.g. open missing, close present
+        if price is not None:
+            pos['last_price'] = price
+        return pos['shares'] * pos['last_price']
+
+    def equity(self, date, field='close'):
+        return self.cash + sum(self.position_value(t, date, field) for t in self.portfolio)
+
+    def buy(self, ticker, date):
+        """Buy a stock at the open. Size = current equity / portfolio_size, capped at cash."""
+        print(f"[BUY] Attempting to buy {ticker} on {date}")
+        price = self.get_current_price(ticker, date, 'open')
+        if price is None:
+            print(f"[BUY ERROR] Failed to get open price for {ticker}")
             return
 
-        if self.cash < self.capital_per_position:
-            print(f"[BUY ERROR] Insufficient cash: ${self.cash:,.2f} < ${self.capital_per_position:,.2f}")
+        target = self.equity(date, 'open') / self.portfolio_size
+        cost = min(target, self.cash)
+        if cost < 0.5 * target:  # not enough cash left for a meaningful position
+            print(f"[BUY ERROR] Insufficient cash: ${self.cash:,.2f} < half of ${target:,.2f}")
             return
 
-        shares = self.capital_per_position / price
+        shares = cost / price
         self.portfolio[ticker] = {
             'shares': shares,
             'entry_price': price,
-            'entry_date': date
+            'entry_date': date,
+            'cost': cost,
+            'last_price': price,
         }
-        self.cash -= self.capital_per_position
+        self.cash -= cost
 
         print(f"[BUY] ✓ Bought {shares:.2f} shares of {ticker} at ${price:.2f}")
 
@@ -399,56 +455,59 @@ class CMOBacktester:
             'Ticker': ticker,
             'Price': price,
             'Shares': shares,
-            'Value': self.capital_per_position
+            'Value': cost
         })
 
-    def sell(self, ticker, date):
-        """Sell a stock"""
-        print(f"[SELL] Attempting to sell {ticker} on {date}")
-        if ticker not in self.portfolio:
-            print(f"[SELL ERROR] {ticker} not in portfolio")
-            return
-
-        price = self.get_current_price(ticker, date)
-        if price is None:
-            print(f"[SELL ERROR] Failed to get price for {ticker}")
-            return
-
+    def _close_record(self, ticker, date, price, rtype, reason):
         position = self.portfolio[ticker]
-        sale_value = position['shares'] * price
-        pnl = sale_value - self.capital_per_position
-        pnl_pct = (pnl / self.capital_per_position) * 100
-
-        self.cash += sale_value
-
-        print(
-            f"[SELL] ✓ Sold {position['shares']:.2f} shares of {ticker} at ${price:.2f}, P&L: ${pnl:,.2f} ({pnl_pct:.2f}%)")
-
-        self.trades.append({
+        value = position['shares'] * price
+        pnl = value - position['cost']
+        return {
             'Date': date,
-            'Type': 'SELL',
+            'Type': rtype,
             'Ticker': ticker,
             'Price': price,
             'Shares': position['shares'],
-            'Value': sale_value,
+            'Value': value,
+            'Entry_Date': position['entry_date'],
             'Entry_Price': position['entry_price'],
             'P&L': pnl,
-            'P&L_%': pnl_pct,
-            'Days_Held': (date - position['entry_date']).days
-        })
+            'P&L_%': pnl / position['cost'] * 100,
+            'Days_Held': (date - position['entry_date']).days,
+            'Exit_Reason': reason,
+        }
 
+    def sell(self, ticker, date, reason=''):
+        """Sell a stock at the open. Returns True if filled."""
+        print(f"[SELL] Attempting to sell {ticker} on {date}")
+        if ticker not in self.portfolio:
+            print(f"[SELL ERROR] {ticker} not in portfolio")
+            return True  # nothing to retry
+
+        price = self.get_current_price(ticker, date, 'open')
+        if price is None:
+            print(f"[SELL ERROR] No open price for {ticker} on {date}, retrying next day")
+            return False
+
+        rec = self._close_record(ticker, date, price, 'SELL', reason)
+        self.cash += rec['Value']
+        print(f"[SELL] ✓ Sold {rec['Shares']:.2f} shares of {ticker} at ${price:.2f}, "
+              f"P&L: ${rec['P&L']:,.2f} ({rec['P&L_%']:.2f}%) [{reason}]")
+        self.trades.append(rec)
         del self.portfolio[ticker]
+        return True
+
+    def mark_open_positions(self, date):
+        """Record still-open positions at the last close (not sold, cash unchanged)."""
+        self.open_positions = []
+        for ticker in self.portfolio:
+            price = self.position_value(ticker, date) / self.portfolio[ticker]['shares']
+            self.open_positions.append(
+                self._close_record(ticker, date, price, 'OPEN', 'Open (marked to market)'))
 
     def get_portfolio_value(self, date):
-        """Calculate current portfolio value"""
-        value = self.cash
-
-        for ticker in self.portfolio:
-            price = self.get_current_price(ticker, date)
-            if price is not None:
-                value += self.portfolio[ticker]['shares'] * price
-
-        return value
+        """Cash + positions at today's close (last known close if a price is missing)."""
+        return self.equity(date)
 
     def print_results(self):
         """Print backtest results"""
@@ -497,19 +556,34 @@ class CMOBacktester:
         print(f"Annualized Return:      {annualized_return:.2f}%")
         print(f"Sharpe Ratio:           {sharpe_ratio:.2f}")
         print(f"Max Drawdown:           {max_drawdown:.2f}%")
-        print(f"Total Trades:           {len(self.trades)}")
+        closed = [t for t in self.trades if t['Type'] == 'SELL']
+        opened = self.open_positions
+        n_buys = len([t for t in self.trades if t['Type'] == 'BUY'])
+        print(f"Positions Opened:       {n_buys}")
+        print(f"Closed Trades:          {len(closed)}")
+        print(f"Still Open at End:      {len(opened)} (marked to market at last close)")
 
-        if self.trades:
-            sell_trades = [t for t in self.trades if t['Type'] == 'SELL']
-            if sell_trades:
-                wins = len([t for t in sell_trades if t['P&L'] > 0])
-                losses = len([t for t in sell_trades if t['P&L'] < 0])
-                win_rate = (wins / len(sell_trades) * 100) if sell_trades else 0
-                avg_pnl = np.mean([t['P&L'] for t in sell_trades])
+        def summarize(label, rows):
+            if not rows:
+                return
+            pnl = np.array([t['P&L'] for t in rows])
+            pct = np.array([t['P&L_%'] for t in rows])
+            wins, losses = pnl[pnl > 0], pnl[pnl < 0]
+            pf = wins.sum() / -losses.sum() if len(losses) else float('inf')
+            print(f"\n{label} ({len(rows)})")
+            print(f"  Win Rate:             {len(wins) / len(rows) * 100:.1f}% ({len(wins)} W / {len(losses)} L)")
+            print(f"  Average P&L:          ${pnl.mean():,.2f} ({pct.mean():.2f}%)")
+            print(f"  Avg Win / Avg Loss:   {wins.mean() if len(wins) else 0:,.2f} / "
+                  f"{losses.mean() if len(losses) else 0:,.2f}")
+            print(f"  Profit Factor:        {pf:.2f}")
+            print(f"  Avg Days Held:        {np.mean([t['Days_Held'] for t in rows]):.0f}")
 
-                print(f"Winning Trades:         {wins} ({win_rate:.1f}%)")
-                print(f"Losing Trades:          {losses}")
-                print(f"Average P&L per Trade:  ${avg_pnl:,.2f}")
+        summarize("Closed trades", closed)
+        summarize("Closed + open (open marked to market)", closed + opened)
+
+        if closed:
+            print("\nExits by reason:")
+            print(pd.Series([t['Exit_Reason'] for t in closed]).value_counts().to_string())
 
         print("=" * 60)
 
@@ -531,8 +605,8 @@ class CMOBacktester:
             pd.DataFrame(self.portfolio_value_history).to_csv(f'{filename_prefix}_portfolio.csv', index=False)
             print(f"✓ Portfolio history exported to {filename_prefix}_portfolio.csv")
 
-        if self.trades:
-            pd.DataFrame(self.trades).to_csv(f'{filename_prefix}_trades.csv', index=False)
+        if self.trades or self.open_positions:
+            pd.DataFrame(self.trades + self.open_positions).to_csv(f'{filename_prefix}_trades.csv', index=False)
             print(f"✓ Trades exported to {filename_prefix}_trades.csv")
 
 

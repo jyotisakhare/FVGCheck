@@ -14,6 +14,7 @@ Code shared by several strategies is in `common/`.
 │   ├── paths.py                repo paths: universes/, data_ind/, data_us/
 │   ├── universe.py             load_symbols("nifty500") -> list of tickers
 │   ├── indicators.py           shared indicators (Chande Momentum Oscillator)
+│   ├── price_cache.py          load_daily(): yfinance downloads cached in data_cache/ (both weekly backtests)
 │   ├── send_email.py           Gmail "Push to mail" + HTML table for results
 │   ├── streamlit_utils.py      auto_refresh(): non-blocking page refresh for the apps
 │   └── watchlists.py           hand-picked ticker lists + date windows (FVG / breakout scanners)
@@ -25,11 +26,12 @@ Code shared by several strategies is in `common/`.
 ├── strategies/
 │   ├── minervini/              Minervini-style breakout: backtest + Streamlit screener + live portfolio
 │   ├── ema220_momentum/        score-based momentum dashboard (EMA20/50/220, 52W high, CCI, ATR)
-│   ├── weekly_cmo_momentum/    weekly 52-week-closing-high breakout scan + CMO backtest
+│   ├── weekly_cmo_momentum/    weekly 52-week-closing-high breakout scan + breakout and CMO backtests
 │   ├── fvg/                    Fair Value Gap (3-candle imbalance) scanner, multi-timeframe
 │   └── breakout_scanners/      quick CLI scanners: 50-day breakout (RSI/MACD/volume) and VCP
 ├── streamlit_app.py            launcher: one Streamlit app linking to every app below
 ├── data_ind/  data_us/         downloaded price history (git-ignored, made by tools/download_history.py)
+├── data_cache/                 backtest download cache (git-ignored, made by common/price_cache.py)
 └── requirements.txt
 ```
 

@@ -1,5 +1,6 @@
 /data_ind/
 /data_us/
+/data_cache/
 __pycache__/
 *.pyc
 .DS_Store
@@ -11,3 +12,14 @@ __pycache__/
 # Local secrets (Gmail app password, Google service account) - never commit
 .streamlit/secrets.toml
 secrets.toml
+/strategies/weekly_cmo_momentum/results/breakout_backtest_nasdaq_next_open_open_positions.csv
+/strategies/weekly_cmo_momentum/results/breakout_backtest_nasdaq_next_open_portfolio.csv
+/strategies/weekly_cmo_momentum/results/breakout_backtest_nasdaq_next_open_trades.csv
+/strategies/weekly_cmo_momentum/results/breakout_backtest_nifty500_next_open_open_positions.csv
+/strategies/weekly_cmo_momentum/results/breakout_backtest_nifty500_next_open_portfolio.csv
+/strategies/weekly_cmo_momentum/results/breakout_backtest_nifty500_next_open_trades.csv
+/strategies/weekly_cmo_momentum/results/breakout_backtest_snp_next_open_open_positions.csv
+/strategies/weekly_cmo_momentum/results/breakout_backtest_snp_next_open_portfolio.csv
+/strategies/weekly_cmo_momentum/results/breakout_backtest_snp_next_open_trades.csv
+/strategies/weekly_cmo_momentum/results/stock_backtest_portfolio.csv
+/strategies/weekly_cmo_momentum/results/stock_backtest_trades.csv

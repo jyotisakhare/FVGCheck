@@ -11,10 +11,45 @@ from common.indicators import chande_momentum_oscillator
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 
-# TODO test entry and exit with CMO
-# nifty500.csv
-# nasdaq.csv
-# snp.csv
+# Buy-rule settings, shared with breakout_backtest.py
+NEAR_HIGH_PCT = 0.90            # close >= 90% of the 52-week high
+MIN_AVG_WEEKLY_VOLUME = 500_000  # 20-week average weekly volume
+LOOKBACK_WEEKS = 5              # previous N weeks must be below their prior 52W closing high
+
+
+def weekly_breakout_signals(df_weekly, near_high_pct=NEAR_HIGH_PCT,
+                            min_avg_weekly_volume=MIN_AVG_WEEKLY_VOLUME,
+                            lookback_weeks=LOOKBACK_WEEKS):
+    """Add the buy-rule columns to a weekly OHLCV frame, for every week.
+
+    The scanner reads the last row; breakout_backtest.py uses every row, so both
+    always apply exactly the same buy signal.
+    """
+    w = df_weekly.copy()
+    close = w["Close"]
+
+    # Conventional 52-week intraday high (weekly highs).
+    w["52W_High"] = w["High"].rolling(window=52).max()
+    # Highest weekly CLOSE of the prior 52 weeks; shifted to exclude the week being tested.
+    w["Prior_52W_Closing_High"] = close.rolling(window=52).max().shift(1)
+    w["Avg_Weekly_Vol"] = w["Volume"].rolling(20).mean()
+    w["Weekly_Change_%"] = close.pct_change() * 100
+
+    w["near_high"] = close >= near_high_pct * w["52W_High"]
+    w["is_liquid"] = w["Avg_Weekly_Vol"] > min_avg_weekly_volume
+    # Current close > prior 52-week maximum weekly close.
+    w["fresh_breakout"] = close > w["Prior_52W_Closing_High"]
+    # Each previous N weeks closed below its own preceding 52-week maximum weekly close.
+    below = (close < w["Prior_52W_Closing_High"]).astype(float)
+    w["previous_weeks_below"] = (
+        pd.concat([below.shift(k) for k in range(1, lookback_weeks + 1)], axis=1)
+        .fillna(0).astype(bool).all(axis=1)
+    )
+    w["buy_signal"] = (w["near_high"] & w["is_liquid"]
+                       & w["fresh_breakout"] & w["previous_weeks_below"])
+    return w
+
+
 def scan_weekly_momentum(symbol):
     print(f"Scanning Weekly Momentum {symbol}")
     cmo_period = 10
@@ -52,55 +87,19 @@ def scan_weekly_momentum(symbol):
         # Resample to month-end close for Monthly CMO.
         df_monthly = df_daily["Close"].resample("ME").last().dropna()
 
-        # Conventional 52-week intraday high: retained for your output.
-        df_weekly["52W_High"] = (
-            df_weekly["High"].rolling(window=52).max()
-        )
+        df_weekly = weekly_breakout_signals(df_weekly)
+        last = df_weekly.iloc[-1]
 
-        # Screenshot uses WEEKLY CLOSE, not weekly High.
-        # Shift by one to exclude the week being tested.
-        df_weekly["Prior_52W_Closing_High"] = (
-            df_weekly["Close"]
-            .rolling(window=52)
-            .max()
-            .shift(1)
-        )
-
-        current_close = float(df_weekly["Close"].iloc[-1])
+        current_close = float(last["Close"])
         prev_close_1 = float(df_weekly["Close"].iloc[-2])
 
         if prev_close_1 <= 0:
             return None
 
-        weekly_change_pct = (
-            (current_close / prev_close_1) - 1
-        ) * 100
-
-        high_52w = float(df_weekly["52W_High"].iloc[-1])
-        prior_closing_high = float(
-            df_weekly["Prior_52W_Closing_High"].iloc[-1]
-        )
-
-        avg_vol = float(
-            df_weekly["Volume"].rolling(20).mean().iloc[-1]
-        )
-
-        # Existing conditions.
-        near_high = current_close >= (0.90 * high_52w)
-        is_liquid = avg_vol > 500000
-
-        # NEW: Current close > prior 52-week maximum weekly close.
-        fresh_breakout = current_close > prior_closing_high
-
-        # NEW: Each previous five weeks closed below its own
-        # preceding 52-week maximum weekly close.
-        previous_five_below = all(
-            df_weekly["Close"].iloc[-1 - weeks_ago]
-            < df_weekly["Prior_52W_Closing_High"].iloc[
-                -1 - weeks_ago
-            ]
-            for weeks_ago in range(1, 6)
-        )
+        weekly_change_pct = float(last["Weekly_Change_%"])
+        high_52w = float(last["52W_High"])
+        prior_closing_high = float(last["Prior_52W_Closing_High"])
+        avg_vol = float(last["Avg_Weekly_Vol"])
 
         weekly_cmo = (
             chande_momentum_oscillator(df_weekly["Close"])
@@ -112,15 +111,8 @@ def scan_weekly_momentum(symbol):
             if len(df_monthly) >= cmo_period + 1
             else np.nan
         )
-        # print(f"{near_high} {is_liquid} {fresh_breakout} {previous_five_below}")
-        # Check price/volume filters before requesting metadata.
-        if not (
-            near_high
-            and is_liquid
-            and fresh_breakout
-            and previous_five_below
-            # or (monthly_cmo > 25 and weekly_cmo >25)
-        ):
+        # Check price/volume filters (shared buy signal) before requesting metadata.
+        if not last["buy_signal"]:
             return None
 
         # # NEW: Market cap between INR 2,000 and 50,000 crore.
