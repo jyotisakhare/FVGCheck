@@ -13,8 +13,29 @@ from symbol_loader import fetch_symbol
 from portfolio import Portfolio
 
 
-@st.cache_resource
+def _has_gcp_secret():
+    try:
+        return "gcp_service_account" in st.secrets
+    except Exception:  # no secrets.toml at all
+        return False
+
+
 def connect_google_sheets():
+    """Google Sheets client; stops the page with setup help if credentials are missing."""
+    if not _has_gcp_secret():
+        st.error(
+            "Google Sheets credentials not found: `.streamlit/secrets.toml` has no "
+            "`[gcp_service_account]` section.\n\n"
+            "Add it (see `.streamlit/secrets.toml.example`): copy it from your Streamlit Cloud "
+            "app's **Settings → Secrets**, or create a JSON key for the service account in "
+            "Google Cloud Console and paste its fields. Start Streamlit from the repo root."
+        )
+        st.stop()
+    return _connect_google_sheets()
+
+
+@st.cache_resource
+def _connect_google_sheets():
 
     scope = [
         "https://www.googleapis.com/auth/spreadsheets",

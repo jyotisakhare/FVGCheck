@@ -14,7 +14,6 @@ CONFIG = {
     "MIN_NEAR_HIGH": 0.78,
     "RS_LOOKBACK": 5,
     "MIN_LIQUIDITY": 5e6,
-    "MIN_DAYS": 252,
 
     # Exit
     "PARTIAL_PROFIT": 1.15,

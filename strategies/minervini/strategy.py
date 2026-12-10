@@ -3,6 +3,10 @@ import pandas as pd
 
 from symbol_loader import latest_cmo
 
+# Longest window computed inside the entry rules (20-day volume / 20-day high).
+# Longer windows (52W high, SMA150, weekly SMA20) are precomputed on full history in data.py.
+WARMUP_BARS = 20
+
 
 def check_entry(df, i, CONFIG, symbol, debug=False):
 
@@ -22,7 +26,7 @@ def check_entry(df, i, CONFIG, symbol, debug=False):
     # else:
     #     return "failed 200 EMA"
 
-    if i < max(cfg["MIN_DAYS"], cfg["RS_LOOKBACK"]):
+    if i < max(WARMUP_BARS, cfg["RS_LOOKBACK"]):
         if debug: print("FAIL RS_LOOKBACK")
         return ("FAIL RS_LOOKBACK")
 
@@ -78,7 +82,7 @@ def check_entry(df, i, CONFIG, symbol, debug=False):
         return ("FAIL LIQUIDITY")
 
     # ===== BREAKOUT ZONE =====
-    prev_high = df["Close"].rolling(252).max().iloc[i - 1]
+    prev_high = df["52W_HIGH"].iloc[i - 1]
     if pd.isna(prev_high):
         return ("FAIL NO PREV HIGH")
 
@@ -139,7 +143,7 @@ def check_entry(df, i, CONFIG, symbol, debug=False):
 
 def check_entry_india(df, i, cfg, debug=False):
     fail_reasons = ""
-    if i < max(cfg["MIN_DAYS"], cfg["RS_LOOKBACK"]):
+    if i < max(WARMUP_BARS, cfg["RS_LOOKBACK"]):
         if debug: print("FAIL RS_LOOKBACK")
         return ("FAIL RS_LOOKBACK")
 
@@ -164,7 +168,7 @@ def check_entry_india(df, i, cfg, debug=False):
         return "FAIL trend"
 
     # BREAKOUT
-    prev_high = df["Close"].rolling(252).max().iloc[i - 1]
+    prev_high = df["52W_HIGH"].iloc[i - 1]
     if pd.isna(prev_high):
         if debug: print("FAIL breakout")
         return "FAIL breakout"

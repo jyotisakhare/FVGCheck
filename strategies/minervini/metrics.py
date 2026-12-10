@@ -51,5 +51,6 @@ def compute_metrics(trades, equity, initial):
         "avg win": round(avg_win),
         "avg loss": round(avg_loss),
         "Max DD": round(max_dd),
-        "Trades": len(trades)
+        "Trades": len(trades),  # includes positions still open, marked at last close
+        "Open": int(trades["reason"].astype(str).str.startswith("OPEN").sum()),
     }
