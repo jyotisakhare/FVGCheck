@@ -1,6 +1,4 @@
 # run.py
-import pandas as pd
-
 from config import CONFIG
 from data import load_data
 from engine import run_backtest
@@ -19,23 +17,17 @@ for vol in [2.0]: #[1.3, 1.5, 2.0]
 
         trades, equity = run_backtest(data, cfg)
 
-        equity_df = pd.DataFrame(equity)
-
-        equity_df["Peak"] = equity_df["Equity"].cummax()
-        equity_df["DD"] = (equity_df["Equity"] - equity_df["Peak"]) / equity_df["Peak"]
-
-        max_dd = equity_df["DD"].min() * 100
-
-        print(f"Max Drawdown: {max_dd:.2f}%")
-
-        stats = compute_metrics(trades, equity, cfg["INITIAL_CAPITAL"])
+        # Prints the full scorecard (CAGR, benchmark, yearly returns, ...) and appends
+        # this run to results/strategy_runs.csv for comparing configs/strategies.
+        stats = compute_metrics(trades, equity, cfg["INITIAL_CAPITAL"], cfg=cfg,
+                                label=f"vol={vol} strength={strength}")
 
         print(vol, strength, stats)
 
-if best is None or stats["Return %"] > best[0]:
-    best = (stats["Return %"], vol, strength)
+        if stats and (best is None or stats["CAGR %"] > best[0]):
+            best = (stats["CAGR %"], vol, strength)
 
-print("\nBEST:", best)
+print("\nBEST (CAGR %, vol, strength):", best)
 # India results
 # minervini
 # removed all exit and kept only week SMA 20 EXIT

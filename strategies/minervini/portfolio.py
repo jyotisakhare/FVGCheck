@@ -79,14 +79,14 @@ class Portfolio:
         is_friday = pd.to_datetime(current_date).dayofweek == 4
 
         # comment this false for backtesting
-        is_friday = False
+        is_friday = True
 
         # 2. Check if daily close is below the pre-calculated Weekly EMA 20
         if is_friday and row["Close"] < row["Weekly_SMA20"]:
             return True, "WSMA20 hit"
 
         # comment this false for backtesting
-        allow_other_exit = False
+        allow_other_exit = True
         if not allow_other_exit:
             return False, "OTHER EXIT"
 
