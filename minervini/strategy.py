@@ -1,6 +1,9 @@
 # strategy.py
 import pandas as pd
 
+from symbol_loader import latest_cmo
+
+
 def check_entry(df, i, CONFIG, symbol, debug=False):
 
     if debug: print(f"checking {symbol}")
