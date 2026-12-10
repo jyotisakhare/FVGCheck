@@ -58,6 +58,8 @@ user = st.query_params.get("user", "jyoti")
 if market == "INDIA":
     if user == "gundu":
         SHEET_NAME = INDIA_SHEET + "_gundu"
+    elif user == "grow":
+        SHEET_NAME = INDIA_SHEET + "_grow_j"
     else:
         SHEET_NAME = INDIA_SHEET
 else:
