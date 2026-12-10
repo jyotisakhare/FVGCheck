@@ -197,3 +197,18 @@ class Portfolio:
         except:
             print(f"days held returned 0")
             return 0
+
+    def check_backtest_exit(self, symbol, row, i, cfg, df):
+
+        pos = self.positions[symbol]
+        days_held = self.get_days_held(df, pos, i)
+
+        # 1. Check if today is Friday (Monday=0, ..., Friday=4)
+        current_date = row["Date"] if "Date" in row else row.name
+        is_friday = pd.to_datetime(current_date).dayofweek == 4
+
+        # 2. Check if daily close is below the pre-calculated Weekly EMA 20
+        if is_friday and row["Close"] < row["Weekly_SMA20"]:
+            return True, "WSMA20 hit"
+        else:
+            return False, ""
