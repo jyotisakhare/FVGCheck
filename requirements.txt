@@ -1,0 +1,13 @@
+# Everything needed to run any strategy in this repo.
+# (strategies/minervini/requirements.txt is kept for the Streamlit deployment of that folder.)
+yfinance
+pandas
+numpy
+streamlit
+python-dateutil
+# Google Sheets + live dashboards (minervini)
+gspread
+google-auth
+google-auth-oauthlib
+google-auth-httplib2
+google-api-python-client
