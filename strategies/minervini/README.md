@@ -27,8 +27,8 @@ This folder has three parts:
 | `create_new_position.py` | Streamlit form that appends a trade to the Google Sheet |
 | `ravi_dashboard_live.py` | Live portfolio read from the CSVs in `positions/` |
 | `symbol_loader.py` | Universe loading for the dashboards and a cached `fetch_symbol` (1y daily data + indicators + weekly CMO) |
+| `common/send_email.py` | (shared) Sends "Push to mail" results by Gmail SMTP; credentials come from `[email]` in secrets |
 | `sheetutils.py` | Google Sheets connection (needs `gcp_service_account` in `.streamlit/secrets.toml`) |
-| `send_email.py` | Sends the screener results by Gmail SMTP (credentials come from `[email]` in secrets) |
 | `positions/` | Manually kept position CSVs (legacy/backup of the Google Sheets) |
 | `results/` | Backtest outputs: `trades_*.csv`, `equity_*.csv`, `current_positions.csv` |
 

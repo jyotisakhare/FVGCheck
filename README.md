@@ -14,6 +14,7 @@ Code shared by several strategies is in `common/`.
 │   ├── paths.py                repo paths: universes/, data_ind/, data_us/
 │   ├── universe.py             load_symbols("nifty500") -> list of tickers
 │   ├── indicators.py           shared indicators (Chande Momentum Oscillator)
+│   ├── send_email.py           Gmail "Push to mail" + HTML table for results
 │   └── watchlists.py           hand-picked ticker lists + date windows (FVG / breakout scanners)
 ├── universes/                  stock lists, one "Symbol" column per CSV
 │   ├── nifty500.csv  nifty200.csv  nifty_small_100.csv   (India, ".NS" suffix)
@@ -50,7 +51,7 @@ pip install -r requirements.txt
 |---|---|---|---|
 | [minervini](strategies/minervini/README.md) | backtest, screener, live portfolio | India + US | `python strategies/minervini/run.py`, `streamlit run strategies/minervini/dashboard.py` |
 | [ema220_momentum](strategies/ema220_momentum/README.md) | scored screener | India + US | `streamlit run strategies/ema220_momentum/dashboard.py` |
-| [weekly_cmo_momentum](strategies/weekly_cmo_momentum/README.md) | weekly scan + backtest | India / US | `python strategies/weekly_cmo_momentum/weekly_breakout_scanner.py` |
+| [weekly_cmo_momentum](strategies/weekly_cmo_momentum/README.md) | weekly scan app + backtest | India / US | `streamlit run strategies/weekly_cmo_momentum/app.py` |
 | [fvg](strategies/fvg/README.md) | pattern scanner | India | `python strategies/fvg/menu.py` |
 | [breakout_scanners](strategies/breakout_scanners/README.md) | pattern scanners | India | `python strategies/breakout_scanners/breakout_scanner.py` |
 

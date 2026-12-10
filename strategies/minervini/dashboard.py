@@ -7,8 +7,8 @@ from strategy import *
 from features import add_relative_strength
 from config import CONFIG
 from features import calculate_score
-from send_email import send_mail
-import html
+import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))  # repo root, for `common`
+from common.send_email import send_mail, dict_to_html_table_columns
 
 # ================= CONFIG =================
 REFRESH_SECONDS = 3600
@@ -58,48 +58,6 @@ def fetch_market_cap(symbol):
         market_cap = None
     return market_cap_cr
 
-
-def dict_to_html_table_columns(data):
-    """
-    data = list of dictionaries
-    """
-
-    if not data:
-        return "<p>No data available</p>"
-
-    headers = list(data[0].keys())
-
-    html_str = """
-    <table border="1"
-           style="border-collapse: collapse;
-                  width: 100%;
-                  font-family: Arial, sans-serif;">
-    """
-
-    # Header
-    html_str += "<thead><tr>"
-    for h in headers:
-        html_str += (
-            f"<th style='padding:8px;"
-            f"background:#f2f2f2;'>"
-            f"{html.escape(str(h))}</th>"
-        )
-    html_str += "</tr></thead>"
-
-    # Body
-    html_str += "<tbody>"
-    for row in data:
-        html_str += "<tr>"
-        for h in headers:
-            value = row.get(h, "")
-            html_str += (
-                f"<td style='padding:8px;'>"
-                f"{html.escape(str(value))}</td>"
-            )
-        html_str += "</tr>"
-    html_str += "</tbody></table>"
-
-    return html_str
 
 # ================= INDICATORS =================
 def add_indicators(df):

@@ -11,6 +11,7 @@ Credentials are never stored in code. They are read from Streamlit secrets
 Outside Streamlit, set EMAIL_SENDER, EMAIL_APP_PASSWORD and EMAIL_RECIPIENTS
 (comma-separated) as environment variables instead.
 """
+import html
 import os
 import smtplib
 from email.message import EmailMessage
@@ -43,7 +44,7 @@ def send_mail(subject, html_body):
     if not (sender and password and recipients):
         raise RuntimeError(
             "Email is not configured: add an [email] section to .streamlit/secrets.toml "
-            "(see strategies/minervini/send_email.py) or set EMAIL_SENDER, "
+            "(see common/send_email.py) or set EMAIL_SENDER, "
             "EMAIL_APP_PASSWORD and EMAIL_RECIPIENTS."
         )
 
@@ -59,3 +60,46 @@ def send_mail(subject, html_body):
         smtp.send_message(msg)
 
     print("Email sent!")
+
+
+def dict_to_html_table_columns(data):
+    """
+    data = list of dictionaries
+    """
+
+    if not data:
+        return "<p>No data available</p>"
+
+    headers = list(data[0].keys())
+
+    html_str = """
+    <table border="1"
+           style="border-collapse: collapse;
+                  width: 100%;
+                  font-family: Arial, sans-serif;">
+    """
+
+    # Header
+    html_str += "<thead><tr>"
+    for h in headers:
+        html_str += (
+            f"<th style='padding:8px;"
+            f"background:#f2f2f2;'>"
+            f"{html.escape(str(h))}</th>"
+        )
+    html_str += "</tr></thead>"
+
+    # Body
+    html_str += "<tbody>"
+    for row in data:
+        html_str += "<tr>"
+        for h in headers:
+            value = row.get(h, "")
+            html_str += (
+                f"<td style='padding:8px;'>"
+                f"{html.escape(str(value))}</td>"
+            )
+        html_str += "</tr>"
+    html_str += "</tbody></table>"
+
+    return html_str

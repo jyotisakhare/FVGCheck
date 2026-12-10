@@ -168,48 +168,56 @@ def scan_weekly_momentum(symbol):
 
     return None
 
-# Run scanner across universe
-print("Running Weekly Momentum Scan...")
-
-symbols = load_symbols("nifty500")  # or "snp", "nasdaq" ... (files in universes/)
-results = []
-
-for symbol in symbols:
-    result = scan_weekly_momentum(symbol)
-
-    # Only collect valid dictionaries.
-    if isinstance(result, dict) and result:
-        results.append(result)
-
-print(f"\nTotal symbols scanned: {len(symbols)}")
-print(f"Stocks matching filters: {len(results)}")
-
-if results:
-    df_results = pd.DataFrame(results)
-
-    # Sort strongest weekly gain first.
-    df_results = df_results.sort_values(
+def results_to_frame(results):
+    """Matches as a DataFrame, strongest weekly gain first."""
+    if not results:
+        return pd.DataFrame()
+    return pd.DataFrame(results).sort_values(
         by="Weekly Change_%",
         ascending=False,
     ).reset_index(drop=True)
 
-    # Keep your existing `import datetime`.
-    filename = (
-        f"weekly_momentum_results_"
-        f"{datetime.datetime.now():%Y%m%d_%H%M%S}.csv"
-    )
 
-    RESULTS_DIR.mkdir(exist_ok=True)
-    output_path = RESULTS_DIR / filename
+def run_scan(universe="nifty500"):
+    """Scan every symbol in universes/<universe>.csv; return the matching rows."""
+    print("Running Weekly Momentum Scan...")
 
-    df_results.to_csv(
-        output_path,
-        index=False,
-        encoding="utf-8-sig",
-    )
+    symbols = load_symbols(universe)
+    results = []
 
-    print(df_results.to_string(index=False))
-    print(f"\nCSV saved to: {output_path}")
+    for symbol in symbols:
+        result = scan_weekly_momentum(symbol)
 
-else:
-    print("No stocks matched the criteria. No CSV file created.")
+        # Only collect valid dictionaries.
+        if isinstance(result, dict) and result:
+            results.append(result)
+
+    print(f"\nTotal symbols scanned: {len(symbols)}")
+    print(f"Stocks matching filters: {len(results)}")
+    return results
+
+
+if __name__ == "__main__":
+    # Command-line run. For the Streamlit app see app.py in this folder.
+    df_results = results_to_frame(run_scan("nifty500"))  # or "snp", "nasdaq" ... (files in universes/)
+
+    if not df_results.empty:
+        filename = (
+            f"weekly_momentum_results_"
+            f"{datetime.datetime.now():%Y%m%d_%H%M%S}.csv"
+        )
+
+        RESULTS_DIR.mkdir(exist_ok=True)
+        output_path = RESULTS_DIR / filename
+
+        df_results.to_csv(
+            output_path,
+            index=False,
+            encoding="utf-8-sig",
+        )
+
+        print(df_results.to_string(index=False))
+        print(f"\nCSV saved to: {output_path}")
+
+    else:
+        print("No stocks matched the criteria. No CSV file created.")
