@@ -16,7 +16,7 @@ from common.paths import DATA_IND, DATA_US
 def load_index_data(symbol="^GSPC"):  # Change to ^NSEI for India
 
     try:
-        df = yf.download(symbol, period="5y", interval="1d", progress=False)
+        df = yf.download(symbol, period="6y", interval="1d", progress=False)
 
         if df.empty:
             print("Index load failed")
