@@ -25,10 +25,10 @@ def _email_settings():
         cfg = None
 
     if cfg:
-        recipients = cfg.get("recipients", [])
+        recipients = cfg.get("EMAIL_RECIPIENTS", [])
         if isinstance(recipients, str):
             recipients = recipients.split(",")
-        return cfg.get("sender"), cfg.get("app_password"), recipients
+        return cfg.get("EMAIL_SENDER"), cfg.get("EMAIL_APP_PASSWORD"), recipients
 
     return (
         os.environ.get("EMAIL_SENDER"),
