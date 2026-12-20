@@ -54,6 +54,14 @@ def fetch_market_cap(symbol):
             market_cap = ticker.info.get("marketCap", None)
 
         market_cap_cr = round(market_cap / 1e7, 2) if market_cap else None
+
+        # AMFI Jul–Dec 2026 SEBI thresholds (in ₹ Crores)
+        if market_cap_cr >= 106346:
+            return "Large Cap"
+        elif market_cap_cr >= 33664:
+            return "Mid Cap"
+        else:
+            return "Small Cap"
     except Exception:
         market_cap = None
     return market_cap_cr
